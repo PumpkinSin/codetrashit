@@ -123,6 +123,8 @@ const DEFAULTS = {
   rememberLastCategory: false,
   flatFolderMode: false,
   categorySwitchMode: "hover",
+  categoryHoverGuard: "off",
+  categoryHoverDelay: 120,
   showOtherFolders: true,
   otherFolderAlign: "left",
   trashFolderName: "回收站",
@@ -409,6 +411,8 @@ function applyConfigToForm(cfg, folders) {
   document.getElementById("flatFolderMode").checked = Boolean(cfg.flatFolderMode);
   document.getElementById("rememberLastCategory").checked = Boolean(cfg.rememberLastCategory);
   document.getElementById("categorySwitchMode").value = cfg.categorySwitchMode || "hover";
+  document.getElementById("categoryHoverGuard").value = cfg.categoryHoverGuard || "off";
+  document.getElementById("categoryHoverDelay").value = cfg.categoryHoverDelay ?? 120;
   document.getElementById("showOtherFolders").checked = cfg.showOtherFolders !== false;
   document.getElementById("otherFolderAlign").value = cfg.otherFolderAlign || "left";
 
@@ -893,6 +897,8 @@ function collectFormSettings() {
     flatFolderMode: document.getElementById("flatFolderMode").checked,
     rememberLastCategory: document.getElementById("rememberLastCategory").checked,
     categorySwitchMode: document.getElementById("categorySwitchMode").value,
+    categoryHoverGuard: document.getElementById("categoryHoverGuard").value || "off",
+    categoryHoverDelay: Math.min(600, Math.max(20, Number(document.getElementById("categoryHoverDelay").value) || 120)),
     showOtherFolders: document.getElementById("showOtherFolders").checked,
     otherFolderAlign: document.getElementById("otherFolderAlign").value,
     siteFolderName: document.getElementById("siteFolderName").value.trim() || "站内",

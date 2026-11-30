@@ -941,6 +941,19 @@
           </select>
         </div>
         <div class="row">
+          <label for="categoryHoverGuard">悬停防误触算法</label>
+          <select id="categoryHoverGuard">
+            <option value="off">关闭（直接悬停切换）</option>
+            <option value="decel">减速刹车意图（适合抛物线弧度）</option>
+            <option value="arc">外凸弧形包络 + 减速刹车</option>
+            <option value="dwell">纯悬停延迟防抖</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="categoryHoverDelay">悬停确认时间 (ms)</label>
+          <input id="categoryHoverDelay" type="number" min="20" max="600" step="10" />
+        </div>
+        <div class="row">
           <label for="showOtherFolders">底部显示其余文件夹</label>
           <input id="showOtherFolders" type="checkbox" />
         </div>

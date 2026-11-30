@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         知乎样式与功能增强
 // @namespace    https://www.zhihu.com/
-// @version      2.0.84
+// @version      2.0.88
 // @description  全面优化知乎阅读与创作体验：1) 阅读排版：适度放大正文/标题/评论/顶栏字号且不裁切正文行，支持5行摘要预览，点击左右空白区域快速折叠回答或问题详情；2) 侧栏与界面净化：左侧栏放大且窄屏不折叠，支持在偏好设置页拖拽排序、显隐及自定义分隔线，隐藏右栏冗余卡片与刘看山角标；3) 互动与信息增强：作者及评论区ID旁支持一键「屏蔽用户」与可选「+ 关注」，去除赞同数前「航海家」等前缀并在其旁直接显示发布与修改时间；4) 问题页与个人主页优化：问题顶部集中展示「浏览 · 关注」标签与操作按钮（写回答/关注问题/问题日志/评论）并隐藏邀请回答；个人主页展开完整简介、放大头像、Tab栏改用紧凑胶囊分段框并将「搜索动态」框与精简「个人成就」移至列表顶栏（保留按时间排序），他人主页隐藏右侧冗余卡片并将「屏蔽用户」移至关注/发私信旁；5) 创作体验升级：写回答工具栏双排紧凑对齐、展开「更多」菜单中的帮助/设置/MD开关、创作助手与发布设置合并为右侧紧凑悬浮窗（支持定时「选择时间」按钮与默认不展开设置）；专栏写文章标题栏支持直接粘贴图片设为封面；6) 所有功能均可在知乎「偏好设置」页内开关与自定义。
 // @author       AI
 // @match        *://*.zhihu.com/*
@@ -66,6 +66,7 @@
         defaultCloseAiAssistant: true,
         disableEntityAiLink: true,
         allowCopyProtected: false,
+        enableFeedNewBar: true,
         scaleProfileAvatar: false,
         profileAvatarBg: 'mosaic',
         profileAvatarMosaicSize: 16,
@@ -3185,6 +3186,38 @@
         body.zh-allow-copy .CommentContent * {
             user-select: text !important;
             -webkit-user-select: text !important;
+        }
+        /* 首页推荐流顶部「获取新推送」按钮条 */
+        #zh-feed-new-bar {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            width: 100%;
+            box-sizing: border-box;
+            margin: 0 0 10px 0;
+            padding: 10px 16px;
+            border: 1px solid #ebeced;
+            border-radius: 8px;
+            background: #ffffff;
+            color: #1772f6;
+            font-size: 14.5px;
+            font-weight: 500;
+            line-height: 1.4;
+            cursor: pointer;
+            user-select: none;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+        #zh-feed-new-bar:hover {
+            background: #f0f6ff;
+        }
+        html[data-theme="dark"] #zh-feed-new-bar {
+            background: #1f2023;
+            border-color: #2f3136;
+            color: #4d9cff;
+        }
+        html[data-theme="dark"] #zh-feed-new-bar:hover {
+            background: #252b36;
         }
         body.zh-custom-view-tag .zh-view-count-tag {
             color: var(--zh-view-tag-color, #ffffff) !important;
@@ -6598,10 +6631,13 @@
             return;
         }
         document.body.classList.remove('zh-sidebar-drawer-open');
-        const mainCol = document.querySelector('.Topstory-mainColumn, .Question-mainColumn, .Profile-mainColumn, .SearchMain, .ExploreHomePage-ContentSection-more');
+        const mainCol = document.querySelector(
+            '.Topstory-mainColumn, .Question-mainColumn, .Profile-mainColumn, ' +
+            '.SearchMain, .ExploreHomePage-ContentSection-more, .PinDetail-main, .PinItem'
+        ) || (location.pathname.startsWith('/pin/') ? document.querySelector('main .Card') : null);
         const mainWidth = mainCol ? Math.min(1040, mainCol.offsetWidth || 1000) : 1000;
         const sideSpace = (window.innerWidth - mainWidth) / 2;
-        const shouldCollapse = window.innerWidth < 1320 || sideSpace < 276;
+        const shouldCollapse = sideSpace < 276 || (mainWidth >= 900 && window.innerWidth < 1320);
         document.body.classList.toggle('zh-sidebar-collapsed', shouldCollapse);
     }
 
@@ -6705,15 +6741,56 @@
         if (isMessagesEmbedMode()) return;
         const existing = document.querySelector('[data-zh-sidebar="true"]');
         if (existing) {
-            existing.querySelectorAll('[data-zh-sidebar-id]').forEach((node) => {
-                if (!node.getAttribute('title')) {
-                    const label = (node.textContent || '').trim();
-                    if (label) node.setAttribute('title', label);
+            // 检测 SPA 切页/React 水合（如进入专栏页）是否重写了侧栏内部节点
+            let needsRebuild = false;
+            const allLinks = existing.querySelectorAll('a, button');
+            for (const item of allLinks) {
+                const row = item.closest('li') || item;
+                const curId = row.getAttribute('data-zh-sidebar-id');
+                const txt = (item.textContent || '').trim();
+                if (!item.classList.contains('zh-sidebar-create-item')) {
+                    const expectedId = getSidebarItemId(txt);
+                    if (expectedId && curId !== expectedId) {
+                        needsRebuild = true;
+                        break;
+                    }
+                } else if (curId === 'my-home' && !txt.includes('我的主页')) {
+                    needsRebuild = true;
+                    break;
                 }
-            });
-            applySidebarOrderAndVisibility();
-            updateAutoSidebarCollapse();
-            return;
+            }
+            if (!needsRebuild && (!existing.querySelector('[data-zh-sidebar-id="my-home"]') || !existing.querySelector('[data-zh-sidebar-id="settings"]'))) {
+                needsRebuild = true;
+            }
+            if (needsRebuild) {
+                existing.querySelectorAll('.zh-sidebar-divider').forEach((d) => d.remove());
+                existing.querySelectorAll('.zh-sidebar-create-item').forEach((btn) => {
+                    const txt = (btn.textContent || '').trim();
+                    if (getSidebarItemId(txt)) {
+                        btn.classList.remove('zh-sidebar-create-item', 'zh-sidebar-settings-btn');
+                        btn.removeAttribute('data-zh-sidebar-id');
+                        btn.removeAttribute('data-zh-hide-sidebar-item');
+                    } else {
+                        btn.remove();
+                    }
+                });
+                existing.querySelectorAll('[data-zh-sidebar-id], [data-zh-hide-sidebar-item], [data-zh-create-btn]').forEach((n) => {
+                    n.removeAttribute('data-zh-sidebar-id');
+                    n.removeAttribute('data-zh-hide-sidebar-item');
+                    n.removeAttribute('data-zh-create-btn');
+                });
+                existing.removeAttribute('data-zh-sidebar');
+            } else {
+                existing.querySelectorAll('[data-zh-sidebar-id]').forEach((node) => {
+                    if (!node.getAttribute('title')) {
+                        const label = (node.textContent || '').trim();
+                        if (label) node.setAttribute('title', label);
+                    }
+                });
+                applySidebarOrderAndVisibility();
+                updateAutoSidebarCollapse();
+                return;
+            }
         }
 
         const candidates = document.querySelectorAll('nav, aside, div');
@@ -8702,6 +8779,7 @@
             { key: 'defaultCloseAiAssistant', label: '默认不展开创作助手', desc: '打开写回答时默认关闭右侧创作助手面板（点击顶栏「助手」可随时展开）' },
             { key: 'disableEntityAiLink', label: '关闭正文 AI 词条（直答/看山）高亮链接', desc: '隐藏正文词语旁的四角星图标并取消蓝色高亮与点击跳转，恢复为普通文本' },
             { key: 'allowCopyProtected', label: '允许复制「禁止转载」正文（去除复制拦截与版权尾巴）', desc: '开启后可正常划选并复制标记为禁止转载的回答与文章，且不附加版权声明尾巴（默认关闭，不影响编辑器内复制）' },
+            { key: 'enableFeedNewBar', label: '首页推荐流顶部显示「获取新推送」按钮', desc: '在首页发想法框下方显示「获取新推送」横条，点击即可快速刷新推荐流' },
             { key: 'scaleProfileAvatar', label: '完整显示个人主页头像（不裁切）', desc: '开启后按原图比例完整居中显示个人主页头像，不再裁剪边缘（默认关闭保持原生样式）' },
             { key: 'hideSearchHotHint', label: '隐藏搜索框预设热点提示', desc: '开启后清空顶部搜索框的默认热搜词提示，并隐藏下拉弹窗中的知乎热搜/猜你想搜推荐（默认关闭）' },
             { key: 'hijackTopBarNotif', label: '劫持右上角「通知」铃铛为双栏弹窗', desc: '开启后点击右上角通知铃铛也会打开左右双栏消息窗口；关闭时仅点击左侧栏「通知」才打开（默认关闭）' },
@@ -10236,6 +10314,57 @@
         });
     }
 
+    // =========================================================================
+    // 10. 首页推荐流顶部「获取新推送」快捷刷新按钮条
+    // =========================================================================
+    function isHomeRecommendPage() {
+        return location.hostname === 'www.zhihu.com' && (location.pathname === '/' || location.pathname === '/recommend');
+    }
+
+    function ensureFeedNewBarElement() {
+        if (!settings.enableFeedNewBar || !isHomeRecommendPage()) {
+            const old = document.getElementById('zh-feed-new-bar');
+            if (old) old.remove();
+            return;
+        }
+        const anchor = document.querySelector('.Topstory-mainColumn .WriteArea') || document.querySelector('.Topstory-mainColumnCard');
+        if (!anchor || !anchor.parentElement) return;
+        if (document.getElementById('zh-feed-new-bar')) return;
+
+        const bar = document.createElement('button');
+        bar.id = 'zh-feed-new-bar';
+        bar.type = 'button';
+        bar.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><polyline points="21 3 21 9 15 9"></polyline></svg><span>获取新推送</span>';
+        bar.addEventListener('click', () => {
+            const firstItem = document.querySelector('.Topstory-recommend .ContentItem');
+            const beforeId = firstItem ? (firstItem.getAttribute('name') || firstItem.getAttribute('data-zop') || '') : '';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+
+            const recTab = Array.from(document.querySelectorAll('header a, nav a, .TopstoryTabs a')).find((a) => {
+                const t = (a.textContent || '').trim();
+                const href = a.getAttribute('href') || '';
+                return t === '推荐' && (href === '/' || href.endsWith('zhihu.com/') || href.includes('/recommend'));
+            });
+            if (recTab) {
+                recTab.click();
+                setTimeout(() => {
+                    const curFirst = document.querySelector('.Topstory-recommend .ContentItem');
+                    const afterId = curFirst ? (curFirst.getAttribute('name') || curFirst.getAttribute('data-zop') || '') : '';
+                    if (beforeId && afterId === beforeId) {
+                        location.reload();
+                    }
+                }, 1200);
+            } else {
+                location.reload();
+            }
+        });
+        if (anchor.classList.contains('WriteArea')) {
+            anchor.insertAdjacentElement('afterend', bar);
+        } else {
+            anchor.insertAdjacentElement('beforebegin', bar);
+        }
+    }
+
     let enhanceTimer = null;
     let lastEnhanceAt = 0;
     let lastEnhancedHref = '';
@@ -10272,7 +10401,8 @@
             collapseAnswerPublishSettings,
             enhanceMessagesPage,
             enhanceNotificationsSplitView,
-            checkAndAutoReadMutedCategoryDms
+            checkAndAutoReadMutedCategoryDms,
+            ensureFeedNewBarElement
         ];
         for (const fn of steps) {
             try {

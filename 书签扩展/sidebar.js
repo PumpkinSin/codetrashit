@@ -42,6 +42,8 @@
     rememberLastCategory: false,
     flatFolderMode: false,
     categorySwitchMode: "hover",
+    categoryHoverGuard: "off",
+    categoryHoverDelay: 120,
     showOtherFolders: true,
     otherFolderAlign: "left",
     trashFolderName: "回收站",
@@ -2038,7 +2040,7 @@
       inp.type = "search";
       inp.className = "sidebar-search-input";
       inp.autocomplete = "off";
-      inp.placeholder = isBookmark ? "搜索书签...（右键切换）" : `${engineName}（右键切换）`;
+      inp.placeholder = isBookmark ? "搜索书签..." : engineName;
       if (isBookmark && bookmarkSearchQuery) inp.value = bookmarkSearchQuery;
 
       const clearBtn = document.createElement("button");
@@ -2509,10 +2511,21 @@
 
     if (folder) {
       btn.title = folder.title;
-      btn.addEventListener("mouseenter", () => {
+      btn.addEventListener("mouseenter", (e) => {
         notifyActivity();
         if (settings.categorySwitchMode !== "click") {
-          onHover();
+          handleCategoryHoverGuard(isTop, e, onHover);
+        }
+      });
+      btn.addEventListener("mousemove", (e) => {
+        if (settings.categorySwitchMode !== "click" && (settings.categoryHoverGuard || "off") !== "off") {
+          handleCategoryHoverGuard(isTop, e, onHover);
+        }
+      });
+      btn.addEventListener("mouseleave", () => {
+        if (catHoverTimer) {
+          clearTimeout(catHoverTimer);
+          catHoverTimer = null;
         }
       });
       btn.addEventListener("click", () => {
@@ -2705,6 +2718,89 @@
     );
     appendOtherFolders(bottomPane, excludeIds);
     requestAnimationFrame(updateOverflowFadeFlags);
+  }
+
+  let catSmoothSpeed = 0;
+  let catLastPt = null;
+  let catAnchor = null;
+  let catHoverTimer = null;
+
+  document.addEventListener(
+    "mousemove",
+    (e) => {
+      const now = performance.now();
+      if (catLastPt) {
+        const dt = Math.max(1, now - catLastPt.t);
+        const inst = Math.hypot(e.clientX - catLastPt.x, e.clientY - catLastPt.y) / dt;
+        catSmoothSpeed = catSmoothSpeed * 0.55 + inst * 0.45;
+      }
+      catLastPt = { x: e.clientX, y: e.clientY, t: now };
+    },
+    { passive: true }
+  );
+
+  function handleCategoryHoverGuard(isTop, e, onHover) {
+    const guard = settings.categoryHoverGuard || "off";
+    const delay = Math.min(600, Math.max(20, Number(settings.categoryHoverDelay) || 120));
+    const now = performance.now();
+    const pt = { x: e.clientX, y: e.clientY, t: now };
+
+    if (catLastPt && now - catLastPt.t > 55) {
+      catSmoothSpeed *= 0.35;
+    }
+
+    const commit = () => {
+      catAnchor = { x: pt.x, y: pt.y, target: isTop ? "top" : "bottom", time: performance.now() };
+      onHover();
+    };
+
+    if (guard === "off") {
+      if (catHoverTimer) {
+        clearTimeout(catHoverTimer);
+        catHoverTimer = null;
+      }
+      commit();
+      return;
+    }
+
+    if (guard === "dwell") {
+      if (catHoverTimer) clearTimeout(catHoverTimer);
+      catHoverTimer = setTimeout(() => {
+        catHoverTimer = null;
+        commit();
+      }, delay);
+      return;
+    }
+
+    const SPEED_THRESHOLD = 0.34;
+    const isFast = catSmoothSpeed > SPEED_THRESHOLD;
+    let inArcGuard = false;
+    if (guard === "arc" && catAnchor && now - catAnchor.time < 950) {
+      const targetPane = catAnchor.target === "top" ? topPane : bottomPane;
+      const pr = targetPane.getBoundingClientRect();
+      const inBand =
+        catAnchor.target === "top"
+          ? pt.y <= catAnchor.y + 18 && pt.y >= pr.bottom - 4
+          : pt.y >= catAnchor.y - 18 && pt.y <= pr.top + 4;
+      inArcGuard = inBand && catSmoothSpeed > 0.16;
+    }
+
+    if (isFast || inArcGuard) {
+      if (catHoverTimer) clearTimeout(catHoverTimer);
+      catHoverTimer = setTimeout(() => {
+        catHoverTimer = null;
+        if (!catLastPt || performance.now() - catLastPt.t > 50 || catSmoothSpeed <= SPEED_THRESHOLD) {
+          commit();
+        }
+      }, delay);
+      return;
+    }
+
+    if (catHoverTimer) {
+      clearTimeout(catHoverTimer);
+      catHoverTimer = null;
+    }
+    commit();
   }
 
   function updateActiveButtons(rowEl, activeIdx) {
@@ -3030,6 +3126,8 @@
         "rememberLastCategory",
         "flatFolderMode",
         "categorySwitchMode",
+        "categoryHoverGuard",
+        "categoryHoverDelay",
         "showOtherFolders",
         "otherFolderAlign",
         "trashFolderName",

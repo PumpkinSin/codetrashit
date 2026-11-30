@@ -21,6 +21,8 @@ const DEFAULT_SETTINGS = {
   rememberLastCategory: false,
   flatFolderMode: false,
   categorySwitchMode: "hover",
+  categoryHoverGuard: "off",
+  categoryHoverDelay: 120,
   showOtherFolders: true,
   otherFolderAlign: "left",
   trashFolderName: "回收站",
